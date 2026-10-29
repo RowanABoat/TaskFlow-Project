@@ -16,6 +16,7 @@ app/                     the demo site (no build step, no runtime dependencies)
   styles.css
   src/                   model, store, board rendering and the ticket dialog
     model.js             statuses, priorities and validation — shared with the API
+postman/                 Postman collection + local environment for the API
 server/                  dependency-free server: static site + REST API, one port
   static-server.js       entry point; serves app/ and mounts /api
   api.js                 JSON routes, status codes and error shapes
@@ -91,6 +92,21 @@ curl -X PATCH localhost:4173/api/tickets/TASK-1 \
 curl -X DELETE localhost:4173/api/tickets/TASK-1
 curl -X POST localhost:4173/api/tickets/reset
 ```
+
+### Postman
+
+`postman/` holds a ready-to-import collection and environment. In Postman,
+**Import** both files, pick the **TaskFlow local** environment and, with
+`npm run dev` running, send requests or run the whole collection. It is ordered
+for the collection runner: reset the board, walk a ticket through
+create → get → update → delete, then check the `404`, `400` and `405` error
+shapes. **Create ticket** stores the new key in `ticketKey` for the requests
+after it.
+
+Use the Postman desktop app (or the web app with the Desktop Agent): the API is
+only on `localhost`, as the GitHub Pages deployment serves just the static site.
+The same files run headless with
+`npx newman run postman/TaskFlow.postman_collection.json -e postman/TaskFlow-local.postman_environment.json`.
 
 Two things worth knowing:
 
