@@ -436,6 +436,1437 @@
           }
         }
       ]
+    },
+    {
+      "name": "Edge cases",
+      "description": "Common QA checks beyond the happy path. Run the folder top to bottom; it resets the board first. Requests named [BUG] check the correct behaviour and fail today, which shows the bug. Requests named (design choice) record current behaviour that is reasonable either way.",
+      "item": [
+        {
+          "name": "Reset board",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/tickets/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tickets",
+                "reset"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Validation boundaries",
+          "description": "Titles must be 4 to 120 characters after trimming, and assignee is required.",
+          "item": [
+            {
+              "name": "Title of only spaces (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('title is reported as required', () => pm.expect(pm.response.json().fields.title).to.eql('Title is required'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"    \",\n  \"assignee\": \"Rowan\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Title of 3 characters (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('says the title is too short', () => pm.expect(pm.response.json().fields.title).to.eql('Title must be at least 4 characters'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"abc\",\n  \"assignee\": \"Rowan\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Title of 4 characters (201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"abcd\",\n  \"assignee\": \"Rowan\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Title of 120 characters (201)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.variables.set('title120', 'x'.repeat(120));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                      "pm.test('keeps all 120 characters', () => pm.expect(pm.response.json().title).to.have.lengthOf(120));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"{{title120}}\",\n  \"assignee\": \"Rowan\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "text"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                },
+                "description": "The pre-request script builds a 120-character title."
+              }
+            },
+            {
+              "name": "Title of 121 characters (400)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.variables.set('title121', 'x'.repeat(121));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('says the title is too long', () => pm.expect(pm.response.json().fields.title).to.eql('Title must be 120 characters or fewer'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"{{title121}}\",\n  \"assignee\": \"Rowan\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "text"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                },
+                "description": "The pre-request script builds a 121-character title."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rejected writes leave data alone",
+          "description": "Note the board size, send a request that must fail, then check nothing was added.",
+          "item": [
+            {
+              "name": "Note the board size",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.collectionVariables.set('boardSize', pm.response.json().tickets);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/health",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "health"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Create without an assignee (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('says assignee is required', () => pm.expect(pm.response.json().fields.assignee).to.eql('Assignee is required'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Nobody owns this\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Board size is unchanged",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('no ticket was added by the rejected request', () => {",
+                      "  pm.expect(pm.response.json().tickets).to.eql(Number(pm.collectionVariables.get('boardSize')));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/health",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "health"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong data types",
+          "description": "Text fields should reject objects, lists, numbers and true/false rather than converting them.",
+          "item": [
+            {
+              "name": "[BUG] Object as title, list as assignee (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": {\n    \"a\": 1\n  },\n  \"assignee\": [\n    \"x\"\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                },
+                "description": "Known bug: this request is expected to FAIL until the API is fixed. The test checks what the API should do. Today the title is saved as the text \"[object Object]\"."
+              }
+            },
+            {
+              "name": "[BUG] Number as title, true as assignee (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": 12345,\n  \"assignee\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                },
+                "description": "Known bug: this request is expected to FAIL until the API is fixed. The test checks what the API should do. Today they are saved as the text \"12345\" and \"true\"."
+              }
+            },
+            {
+              "name": "Null title on update keeps the old title (design choice)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('title is unchanged', () => pm.expect(pm.response.json().title).to.eql('Set up authentication service'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": null\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/TASK-1",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "TASK-1"
+                  ]
+                },
+                "description": "Design choice, not a bug: the test records what the API does today, so you notice if it changes. null is treated the same as leaving the field out."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Read-only and unknown fields",
+          "description": "A client must not be able to change the key or add fields the API does not know.",
+          "item": [
+            {
+              "name": "Changing the key is ignored",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('key stays TASK-1', () => pm.expect(pm.response.json().key).to.eql('TASK-1'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"key\": \"TASK-999\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/TASK-1",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "TASK-1"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Unknown fields are not stored",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('isAdmin is not on the ticket', () => pm.expect(pm.response.json()).to.not.have.property('isAdmin'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"isAdmin\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/TASK-1",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "TASK-1"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unusual bodies",
+          "description": "Empty, oversized, wrongly shaped and wrongly labelled request bodies.",
+          "item": [
+            {
+              "name": "Empty body (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('both required fields are reported', () => pm.expect(pm.response.json().fields).to.have.keys('title', 'assignee'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "JSON list instead of an object (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('says the body must be an object', () => pm.expect(pm.response.json().error).to.eql('Request body must be a JSON object'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "[{ \"title\": \"In a list\", \"assignee\": \"Rowan\" }]",
+                  "options": {
+                    "raw": {
+                      "language": "text"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Body over 1 MB (413)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.variables.set('hugeTitle', 'x'.repeat(1100000));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('413 Payload Too Large', () => pm.response.to.have.status(413));",
+                      "pm.test('says the body is too large', () => pm.expect(pm.response.json().error).to.eql('Request body is too large'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Connection",
+                    "value": "close"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"{{hugeTitle}}\",\n  \"assignee\": \"Rowan\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "text"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                },
+                "description": "The pre-request script builds a body of about 1.1 MB; the limit is 1 MB. Connection: close stops the next request reusing the connection the server closes after refusing the body."
+              }
+            },
+            {
+              "name": "[BUG] JSON sent as text/plain (415)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('415 Unsupported Media Type', () => pm.response.to.have.status(415));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "text/plain"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{ \"title\": \"Labelled as plain text\", \"assignee\": \"Rowan\" }",
+                  "options": {
+                    "raw": {
+                      "language": "text"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                },
+                "description": "Known bug: this request is expected to FAIL until the API is fixed. The test checks what the API should do. Minor: strict APIs refuse a body whose Content-Type is not application/json. Today it is accepted."
+              }
+            }
+          ]
+        },
+        {
+          "name": "IDs",
+          "description": "Ticket keys: case, odd characters, and whether a deleted key is ever handed out again.",
+          "item": [
+            {
+              "name": "Reset board",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/reset",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "reset"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Lowercase key (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/task-1",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "task-1"
+                  ]
+                },
+                "description": "Keys are case-sensitive."
+              }
+            },
+            {
+              "name": "Key with a trailing space (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/TASK-1%20",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "TASK-1%20"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Delete the newest ticket (TASK-5)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/TASK-5",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "TASK-5"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "[BUG] New ticket reuses the deleted key",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                      "pm.test('does not reuse TASK-5', () => pm.expect(pm.response.json().key).to.not.eql('TASK-5'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Brand new ticket\",\n  \"assignee\": \"Sam\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                },
+                "description": "Known bug: this request is expected to FAIL until the API is fixed. The test checks what the API should do. A deleted key should never come back, or old links open the wrong ticket. Today the new ticket is TASK-5 again."
+              }
+            }
+          ]
+        },
+        {
+          "name": "URLs and filters",
+          "description": "Trailing slashes and unusual query parameters.",
+          "item": [
+            {
+              "name": "Reset board",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/reset",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "reset"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Trailing slash works",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('returns all 5 tickets', () => pm.expect(pm.response.json().tickets).to.have.lengthOf(5));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    ""
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Unknown status filter returns nothing (design choice)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('empty list', () => pm.expect(pm.response.json().tickets).to.eql([]));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets?status=bogus",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "bogus"
+                    }
+                  ]
+                },
+                "description": "Design choice, not a bug: the test records what the API does today, so you notice if it changes. Some APIs reply 400 for a filter value that can never match."
+              }
+            },
+            {
+              "name": "Assignee filter is case-sensitive (design choice)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('empty list', () => pm.expect(pm.response.json().tickets).to.eql([]));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets?assignee=rowan",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ],
+                  "query": [
+                    {
+                      "key": "assignee",
+                      "value": "rowan"
+                    }
+                  ]
+                },
+                "description": "Design choice, not a bug: the test records what the API does today, so you notice if it changes. \"rowan\" does not match \"Rowan\"."
+              }
+            },
+            {
+              "name": "Repeated filter uses the first value (design choice)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('only high-priority tickets', () => {",
+                      "  const priorities = pm.response.json().tickets.map((t) => t.priority);",
+                      "  pm.expect(priorities).to.eql(['high']);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets?priority=high&priority=low",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ],
+                  "query": [
+                    {
+                      "key": "priority",
+                      "value": "high"
+                    },
+                    {
+                      "key": "priority",
+                      "value": "low"
+                    }
+                  ]
+                },
+                "description": "Design choice, not a bug: the test records what the API does today, so you notice if it changes. Only priority=high is applied."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Special characters",
+          "description": "Accents, emoji and HTML should come back exactly as sent.",
+          "item": [
+            {
+              "name": "Accents and emoji round-trip",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                      "pm.test('title comes back unchanged', () => pm.expect(pm.response.json().title).to.eql('Café menu 🚀 for Zoë'));",
+                      "pm.test('assignee comes back unchanged', () => pm.expect(pm.response.json().assignee).to.eql('Zoë'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Café menu 🚀 for Zoë\",\n  \"assignee\": \"Zoë\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "HTML in a title is stored as plain text",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                      "pm.test('stored exactly as sent', () => pm.expect(pm.response.json().title).to.eql('<img src=x onerror=alert(1)>'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"<img src=x onerror=alert(1)>\",\n  \"assignee\": \"Sam\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                },
+                "description": "The API stores the text as sent. That is safe here because the board page shows titles with textContent, so the HTML is never run."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Repeated requests",
+          "description": "Sending the same request twice.",
+          "item": [
+            {
+              "name": "Create a ticket",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set('firstKey', pm.response.json().key);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Sent twice\",\n  \"assignee\": \"Priya\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Same create again makes a second ticket (design choice)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                      "pm.test('gets a different key', () => pm.expect(pm.response.json().key).to.not.eql(pm.collectionVariables.get('firstKey')));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Sent twice\",\n  \"assignee\": \"Priya\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                },
+                "description": "Design choice, not a bug: the test records what the API does today, so you notice if it changes. The API does not detect duplicates, so a double-click creates two tickets."
+              }
+            },
+            {
+              "name": "Delete it",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/{{firstKey}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "{{firstKey}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Delete it again (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets/{{firstKey}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets",
+                    "{{firstKey}}"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Headers and speed",
+          "description": "What comes with every response, and how fast.",
+          "item": [
+            {
+              "name": "List tickets: headers and response time",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('Content-Type is JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'));",
+                      "pm.test('responses are not cached', () => pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'));",
+                      "pm.test('responds in under 500 ms', () => pm.expect(pm.response.responseTime).to.be.below(500));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/tickets",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "tickets"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "boardSize",
+      "value": ""
+    },
+    {
+      "key": "firstKey",
+      "value": ""
     }
   ]
 }

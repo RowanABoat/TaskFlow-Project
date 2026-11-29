@@ -103,6 +103,13 @@ create → get → update → delete, then check the `404`, `400` and `405` erro
 shapes. **Create ticket** stores the new key in `ticketKey` for the requests
 after it.
 
+The **Edge cases** folder goes past the happy path: validation boundaries,
+wrong data types, read-only fields, odd bodies, key reuse, filters, special
+characters and repeated requests. Requests named `[BUG]` check the behaviour
+the API *should* have and fail today; each one's description says what
+happens instead. Requests marked *(design choice)* record current behaviour
+that would be reasonable either way.
+
 Use the Postman desktop app (or the web app with the Desktop Agent): the API is
 only on `localhost`, as the GitHub Pages deployment serves just the static site.
 The same files run headless with
