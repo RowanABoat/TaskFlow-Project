@@ -5,3 +5,9 @@ blob-report/
 playwright/.cache/
 .DS_Store
 *.log
+
+# Postman Local Mode writes its workspace and YAML copies into postman/.
+# Only the two importable JSON files are shared.
+postman/*
+!postman/*.postman_collection.json
+!postman/*.postman_environment.json
