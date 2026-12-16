@@ -15,14 +15,18 @@ app/                     the demo site (no build step, no runtime dependencies)
   index.html
   styles.css
   src/                   model, store, board rendering and the ticket dialog
+    api-client.js        fetch wrapper for /api, plus the offline localStorage fallback
     model.js             statuses, priorities and validation — shared with the API
 server/                  dependency-free server: static site + REST API, one port
   static-server.js       entry point; serves app/ and mounts /api
   api.js                 JSON routes, status codes and error shapes
-  ticket-repository.js   in-memory ticket store
+  ticket-repository.js   in-memory ticket store (one per board)
+docs/
+  EXERCISES.md           hands-on Playwright and API testing exercises
 e2e/
+  clients/               TicketApi: a typed REST client bound to one board
   data/                  ticket types, board vocabulary and seed/builder helpers
-  fixtures/              the `test` object the UI specs import
+  fixtures/              the `test` object the UI specs import (board id, api, page objects)
   pages/                 page objects (BoardPage, TicketDialogPage)
   specs/                 browser tests
   api/                   API tests (no browser involved)
@@ -36,10 +40,18 @@ npm install
 npm run dev          # http://localhost:4173
 ```
 
-One process serves both the site and the API on the same port. The browser app
-persists tickets to `localStorage`, so a reload keeps your board — clear the
-`taskflow.tickets.v1` key to get the seed board back. The API keeps its own
-board in server memory; the two are independent.
+One process serves both the site and the API on the same port, and the
+browser app reads and writes its tickets through that API. The board lives in
+server memory: a reload keeps it, a server restart puts the seed board back.
+Run `taskflow.reset()` in the devtools console to reset it by hand.
+
+The server can hold many independent boards. Add `?board=<id>` to the page URL
+(say `http://localhost:4173/?board=scratch`) to work on a separate board; without
+it you get the default board. This is also how the browser tests stay out of each
+other's way — see [How the suite is put together](#how-the-suite-is-put-together).
+
+When no API answers at all, as on the static GitHub Pages demo, the app falls back
+to an offline board in `localStorage` and says so in the header.
 
 ### Features
 
@@ -63,7 +75,11 @@ something real to write API tests against — see
 | `GET`    | `/api/tickets/:key`      | Fetch one; `404` if unknown                               |
 | `PATCH`  | `/api/tickets/:key`      | Partial update; `404` if unknown                          |
 | `DELETE` | `/api/tickets/:key`      | Remove; `204` on success, `404` if already gone           |
-| `POST`   | `/api/tickets/reset`     | Restore the seed board (demo and test helper)             |
+| `POST`   | `/api/tickets/reset`     | Restore the seed board, or send `{ "tickets": [...] }` to replace it (test helper) |
+
+Every route works on one board, picked with the `x-taskflow-board` header
+(1–64 letters, digits, `-` or `_`). Leave it out to use the default board. A board
+is created from the seed the first time it is used.
 
 Errors come back as `{ "error": "..." }`. Validation failures add a `fields`
 object so a client never has to parse prose:
@@ -90,6 +106,7 @@ curl -X PATCH localhost:4173/api/tickets/TASK-1 \
   -H 'content-type: application/json' -d '{"status":"done"}'
 curl -X DELETE localhost:4173/api/tickets/TASK-1
 curl -X POST localhost:4173/api/tickets/reset
+curl -H 'x-taskflow-board: scratch' localhost:4173/api/tickets
 ```
 
 Two things worth knowing:
@@ -99,9 +116,10 @@ Two things worth knowing:
   the same module the browser UI uses, so the API and the UI cannot drift apart
   on what counts as a valid ticket. A `PATCH` is validated on the record it
   would *produce*, not on the handful of fields the caller happened to send.
-- **State is in memory and shared.** Restarting the server, or calling
-  `/api/tickets/reset`, returns the board to its seed. That is fine for a demo
-  and it shapes how the API tests are written.
+- **State is in memory, one board per id.** Restarting the server, or calling
+  `/api/tickets/reset`, returns a board to its seed. Requests with no board
+  header all share the default board, which shapes how the API tests are
+  written.
 
 ## Running the tests
 
@@ -160,21 +178,41 @@ test('moves a card into the chosen column', async ({ board }) => {
 });
 ```
 
-`e2e/fixtures/taskflow.ts` supplies the `board` and `ticketDialog` page objects
-and wraps `page` in a guard that fails any test which logged a console error or
-threw on the page — assertions passing is not the same as the app being happy.
+`e2e/fixtures/taskflow.ts` supplies:
 
-**Seed the board instead of clicking it into shape.** `BoardPage.gotoWith()`
-writes tickets into `localStorage` via `addInitScript` before app code runs, so
-a test that cares about one edge case doesn't spend ten actions building up to
-it:
+- `boardId` — a fresh board id for this test, so it never shares server state
+  with another test;
+- `api` — a `TicketApi` client bound to that board;
+- `board` and `ticketDialog` — the page objects; `board.goto()` opens
+  `/?board=<boardId>`;
+- a wrapped `page` that fails any test which logged a console error or threw on
+  the page — assertions passing is not the same as the app being happy. A test
+  that breaks the API on purpose lists the errors it expects with
+  `test.use({ allowedConsoleErrors: [/Failed to load resource/] })`.
+
+Because every test has its own board, the UI specs run `fullyParallel` against
+one shared server.
+
+**Seed the board through the API instead of clicking it into shape.**
+`BoardPage.gotoWith()` puts an exact set of tickets on the test's board with
+`POST /api/tickets/reset` and then opens the page, so a test that cares about one
+edge case doesn't spend ten actions building up to it:
 
 ```ts
 await board.gotoWith([buildTicket({ key: 'TASK-42', status: 'review' })]);
 ```
 
-Each test gets its own browser context, so storage starts clean every time and
-`fullyParallel` is safe.
+**Check what reached the server, not just the screen.** The same `api` fixture
+reads the board back:
+
+```ts
+await ticketDialog.submit({ title: 'Written to the server', assignee: 'Rowan' });
+expect(await api.list()).toEqual([expect.objectContaining({ title: 'Written to the server' })]);
+```
+
+`e2e/specs/ui-and-api.spec.ts` has worked examples of the patterns that mix the
+two: seeding through the API, asserting on the request the UI sent with
+`page.waitForRequest`, and faking server failures with `page.route`.
 
 **Locators favour what a user can see.** Columns are found by their accessible
 region name, buttons and fields by role and label. `data-testid` is reserved for
@@ -203,9 +241,9 @@ codes, response headers (`Location`, `Allow`, `Cache-Control`), the exact shape
 of the JSON contract, validation and error payloads, `404`s, `405`s, malformed
 request bodies, and whether a rejected write left the collection alone.
 
-**Isolation is the interesting part.** A browser test gets its own context and
-therefore its own `localStorage`, which is why the UI suite can run
-`fullyParallel`. The API is one process holding one shared board, so:
+**Isolation is the interesting part.** A browser test gets its own board on the
+server, which is why the UI suite can run `fullyParallel`. The API tests
+deliberately use the shared default board, so:
 
 - every API test `POST`s to `/api/tickets/reset` first, and
 - the `api` project sets `fullyParallel: false`, and all the API tests live in
@@ -221,6 +259,12 @@ wrong one when it is just masking tests that leak into each other.
 **Raw bodies need a `Buffer`.** Passing a string to `data` lets Playwright
 JSON-encode it, so `'{ not json'` arrives as a valid JSON *string*. To test that
 the server rejects malformed JSON, send `Buffer.from('{ not json')`.
+
+## Practising
+
+[`docs/EXERCISES.md`](docs/EXERCISES.md) is a graded set of exercises built on
+this repo — reading the suite, writing UI and API tests, mocking the network,
+fixing isolation — each with a hint and a pointer to where to start.
 
 ## Continuous integration
 

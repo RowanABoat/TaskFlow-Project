@@ -8,10 +8,17 @@
  *   GET    /api/tickets/:key        fetch one                       404 if unknown
  *   PATCH  /api/tickets/:key        partial update                  404 if unknown
  *   DELETE /api/tickets/:key        remove                          204 / 404
- *   POST   /api/tickets/reset       restore the seed board (demo + test helper)
+ *   POST   /api/tickets/reset       restore the seed board, or replace it with
+ *                                   { tickets: [...] } (demo + test helper)
  *
  * Errors come back as { error: string } and validation failures add
  * { fields: { title: "...", ... } }, so a client never has to parse prose.
+ *
+ * Boards: the server holds any number of independent boards, each created on
+ * first use from the seed. A request picks one with the `x-taskflow-board`
+ * header; without it, it gets the "default" board. This is what lets the
+ * browser tests run in parallel against one server: every test works on a
+ * board nobody else touches.
  */
 
 import { TicketRepository, ValidationError } from './ticket-repository.js';
@@ -19,6 +26,17 @@ import { TicketRepository, ValidationError } from './ticket-repository.js';
 const MAX_BODY_BYTES = 1_000_000;
 
 export const API_PREFIX = '/api';
+
+/** Request header that selects a board. Lower case, as Node reports headers. */
+export const BOARD_HEADER = 'x-taskflow-board';
+export const DEFAULT_BOARD = 'default';
+const BOARD_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Most boards a single server keeps. A long test run creates one per test, so
+ * once this many exist the least recently used one is dropped.
+ */
+const MAX_BOARDS = 500;
 
 function sendJson(res, status, payload, headers = {}) {
   const body = payload === undefined ? '' : JSON.stringify(payload);
@@ -73,8 +91,37 @@ class PayloadError extends Error {
  * @returns {{ handle: (req, res) => Promise<void>, repository: TicketRepository }}
  */
 export function createTicketApi(repository = new TicketRepository()) {
+  /** board id -> repository; Map keeps insertion order, used here as LRU order. */
+  const boards = new Map([[DEFAULT_BOARD, repository]]);
+
+  function boardFor(id) {
+    let board = boards.get(id);
+    if (board) {
+      boards.delete(id);
+    } else {
+      board = new TicketRepository();
+      if (boards.size >= MAX_BOARDS) {
+        const oldest = [...boards.keys()].find((key) => key !== DEFAULT_BOARD);
+        boards.delete(oldest);
+      }
+    }
+    boards.set(id, board);
+    return board;
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+
+    const boardId = req.headers[BOARD_HEADER] ?? DEFAULT_BOARD;
+    if (typeof boardId !== 'string' || !BOARD_ID.test(boardId)) {
+      return sendError(
+        res,
+        400,
+        `${BOARD_HEADER} must be 1-64 letters, digits, "-" or "_"`,
+      );
+    }
+    const repository = boardFor(boardId);
+
     const segments = url.pathname.split('/').filter(Boolean); // ['api', 'tickets', key?]
     const [, resource, id] = segments;
 
@@ -115,9 +162,9 @@ export function createTicketApi(repository = new TicketRepository()) {
 
     // Checked before the :key routes so a ticket can never shadow it.
     if (id === 'reset') {
-      return req.method === 'POST'
-        ? sendJson(res, 200, { tickets: repository.reset() })
-        : methodNotAllowed(res, ['POST']);
+      if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
+      const body = await readJsonBody(req);
+      return sendJson(res, 200, { tickets: repository.reset(body.tickets) });
     }
 
     // Item: /api/tickets/:key
@@ -145,6 +192,7 @@ export function createTicketApi(repository = new TicketRepository()) {
 
   return {
     repository,
+    boards,
     async handle(req, res) {
       try {
         await handle(req, res);

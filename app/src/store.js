@@ -1,24 +1,34 @@
 /**
- * Ticket store. Owns the ticket list, the active filters and persistence to
- * localStorage. Subscribers are notified after every mutation so the UI layer
+ * Ticket store. Holds the board as last read from the backend, plus the
+ * active filters, and notifies subscribers after every change so the UI layer
  * can stay a pure render of this state.
+ *
+ * Writes go to the backend first and only change local state once it has
+ * answered, so the board never shows something the server has refused. Every
+ * write resolves to a result rather than throwing:
+ *
+ *   { ok: true, ticket }                 the write was stored
+ *   { ok: false, error: ApiError }       it was not; the board is unchanged
+ *
+ * Filters are page state and never leave the browser.
  */
 
-import { SEED_TICKETS, isPriority, isStatus } from './model.js';
+import { ApiError } from './api-client.js';
 
-/** Node < 17 and some older browsers lack structuredClone; tickets are plain JSON. */
-const cloneTickets = (tickets) => JSON.parse(JSON.stringify(tickets));
-
-const STORAGE_KEY = 'taskflow.tickets.v1';
+const EMPTY_FILTERS = { search: '', priority: '', assignee: '' };
 
 export class TicketStore {
+  #backend;
   #tickets = [];
-  #filters = { search: '', priority: '', assignee: '' };
+  #filters = { ...EMPTY_FILTERS };
   #listeners = new Set();
+  /** 'loading' until the first read lands, then 'ready'; 'error' if it failed. */
+  #state = 'loading';
+  #loadError = null;
 
-  constructor(storage = globalThis.localStorage) {
-    this.storage = storage;
-    this.#tickets = this.#load();
+  /** @param {import('./api-client.js').HttpBackend | import('./api-client.js').LocalBackend} backend */
+  constructor(backend) {
+    this.#backend = backend;
   }
 
   subscribe(listener) {
@@ -28,7 +38,6 @@ export class TicketStore {
 
   #emit() {
     this.#pruneFilters();
-    this.#persist();
     for (const listener of this.#listeners) listener();
   }
 
@@ -40,30 +49,60 @@ export class TicketStore {
     }
   }
 
-  #load() {
+  get backendKind() {
+    return this.#backend.kind;
+  }
+
+  get state() {
+    return this.#state;
+  }
+
+  get loadError() {
+    return this.#loadError;
+  }
+
+  /** (Re)reads the whole board from the backend. */
+  async load() {
     try {
-      const raw = this.storage?.getItem(STORAGE_KEY);
-      if (!raw) return cloneTickets(SEED_TICKETS);
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return cloneTickets(SEED_TICKETS);
-      return parsed.filter(
-        (t) => t && typeof t.key === 'string' && isStatus(t.status) && isPriority(t.priority),
-      );
-    } catch {
-      // A corrupt or unavailable store should never break the board.
-      return cloneTickets(SEED_TICKETS);
+      this.#tickets = await this.#backend.list();
+      this.#state = 'ready';
+      this.#loadError = null;
+    } catch (error) {
+      this.#state = 'error';
+      this.#loadError = error instanceof ApiError ? error : new ApiError(String(error));
+    }
+    this.#emit();
+    return this.#state === 'ready';
+  }
+
+  /**
+   * Runs a backend write. On failure the board is re-read, because a refusal
+   * (a 404 for a ticket someone else deleted, say) usually means our copy is
+   * stale.
+   */
+  async #write(operation) {
+    try {
+      const result = await operation();
+      this.#emit();
+      return { ok: true, ticket: result };
+    } catch (error) {
+      const apiError = error instanceof ApiError ? error : new ApiError(String(error));
+      if (apiError.status !== 400) await this.#refresh();
+      this.#emit();
+      return { ok: false, error: apiError };
     }
   }
 
-  #persist() {
+  /** Re-reads the board, keeping what we have if the backend is unreachable. */
+  async #refresh() {
     try {
-      this.storage?.setItem(STORAGE_KEY, JSON.stringify(this.#tickets));
+      this.#tickets = await this.#backend.list();
     } catch {
-      // Storage may be full or blocked; the in-memory board still works.
+      // Keep showing the last good board; the failed write is reported anyway.
     }
   }
 
-  /** Every ticket, newest key last, regardless of filters. */
+  /** Every ticket, in board order, regardless of filters. */
   get tickets() {
     return [...this.#tickets];
   }
@@ -90,7 +129,7 @@ export class TicketStore {
   }
 
   clearFilters() {
-    this.#filters = { search: '', priority: '', assignee: '' };
+    this.#filters = { ...EMPTY_FILTERS };
     this.#emit();
   }
 
@@ -118,65 +157,50 @@ export class TicketStore {
     return this.#tickets.find((ticket) => ticket.key === key);
   }
 
-  #nextKey() {
-    const highest = this.#tickets.reduce((max, ticket) => {
-      const n = Number.parseInt(ticket.key.replace(/^TASK-/, ''), 10);
-      return Number.isFinite(n) && n > max ? n : max;
-    }, 0);
-    return `TASK-${highest + 1}`;
+  #replace(ticket) {
+    const index = this.#tickets.findIndex((t) => t.key === ticket.key);
+    if (index === -1) this.#tickets.push(ticket);
+    else this.#tickets[index] = ticket;
+    return ticket;
   }
 
   create(draft) {
-    const ticket = {
-      key: this.#nextKey(),
-      title: draft.title.trim(),
-      description: (draft.description ?? '').trim(),
-      status: isStatus(draft.status) ? draft.status : 'backlog',
-      priority: isPriority(draft.priority) ? draft.priority : 'medium',
-      assignee: draft.assignee.trim(),
-    };
-    this.#tickets.push(ticket);
-    this.#emit();
-    return ticket;
+    return this.#write(async () => {
+      const ticket = await this.#backend.create(draft);
+      this.#tickets.push(ticket);
+      return ticket;
+    });
   }
 
   update(key, changes) {
-    const ticket = this.find(key);
-    if (!ticket) return undefined;
-
-    if (changes.title !== undefined) ticket.title = changes.title.trim();
-    if (changes.description !== undefined) ticket.description = changes.description.trim();
-    if (changes.assignee !== undefined) ticket.assignee = changes.assignee.trim();
-    if (changes.status !== undefined && isStatus(changes.status)) ticket.status = changes.status;
-    if (changes.priority !== undefined && isPriority(changes.priority)) {
-      ticket.priority = changes.priority;
-    }
-
-    this.#emit();
-    return ticket;
+    return this.#write(async () => this.#replace(await this.#backend.update(key, changes)));
   }
 
-  /** Moves a ticket to another column. Returns true when the status changed. */
-  move(key, status) {
+  /**
+   * Moves a ticket to another column. Moving to the column it is already in
+   * is a no-op that never reaches the backend: `{ ok: true, changed: false }`.
+   */
+  async move(key, status) {
     const ticket = this.find(key);
-    if (!ticket || !isStatus(status) || ticket.status === status) return false;
-    ticket.status = status;
-    this.#emit();
-    return true;
+    if (!ticket || ticket.status === status) return { ok: true, changed: false, ticket };
+    const result = await this.update(key, { status });
+    return { ...result, changed: result.ok };
   }
 
   remove(key) {
-    const index = this.#tickets.findIndex((ticket) => ticket.key === key);
-    if (index === -1) return undefined;
-    const [removed] = this.#tickets.splice(index, 1);
-    this.#emit();
-    return removed;
+    return this.#write(async () => {
+      await this.#backend.remove(key);
+      const removed = this.find(key);
+      this.#tickets = this.#tickets.filter((t) => t.key !== key);
+      return removed;
+    });
   }
 
-  /** Test/demo helper: wipe persisted state and start from the seed board. */
-  reset() {
-    this.#tickets = cloneTickets(SEED_TICKETS);
-    this.#filters = { search: '', priority: '', assignee: '' };
-    this.#emit();
+  /** Demo helper: put the board back to its seed and clear the filters. */
+  async reset() {
+    this.#filters = { ...EMPTY_FILTERS };
+    return this.#write(async () => {
+      this.#tickets = await this.#backend.reset();
+    });
   }
 }

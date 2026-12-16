@@ -10,6 +10,9 @@
 <body>
   <header class="app-header">
     <h1 class="logo">Task<span>Flow</span></h1>
+    <p class="backend-note" id="backend-note" data-testid="backend-note" hidden>
+      Offline demo: changes are saved in this browser only.
+    </p>
 
     <div class="header-controls">
       <label class="search">
@@ -42,7 +45,7 @@
 
   <p class="result-summary" id="result-summary" data-testid="result-summary" role="status" aria-live="polite"></p>
 
-  <main id="board" class="board" aria-label="Ticket board"></main>
+  <main id="board" class="board" aria-label="Ticket board" data-state="loading" aria-busy="true"></main>
 
   <dialog id="ticket-dialog" class="dialog" aria-labelledby="dialog-title">
     <form id="ticket-form" method="dialog" novalidate>
@@ -82,6 +85,8 @@
         <datalist id="assignee-options"></datalist>
         <p class="error" id="assignee-error" data-testid="assignee-error" hidden></p>
       </div>
+
+      <p class="error" id="form-error" data-testid="form-error" role="alert" hidden></p>
 
       <footer class="dialog-actions">
         <button type="button" id="cancel-ticket" class="btn btn-ghost">Cancel</button>

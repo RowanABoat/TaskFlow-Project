@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import type { TicketApi } from '../clients/TicketApi.js';
 import {
   STATUS_LABELS,
-  STORAGE_KEY,
   type Ticket,
   type TicketPriority,
   type TicketStatus,
@@ -17,6 +17,8 @@ import {
  */
 export class BoardPage {
   readonly page: Page;
+  readonly api: TicketApi;
+  readonly main: Locator;
 
   readonly searchInput: Locator;
   readonly priorityFilter: Locator;
@@ -26,8 +28,10 @@ export class BoardPage {
   readonly summary: Locator;
   readonly toast: Locator;
 
-  constructor(page: Page) {
+  constructor(page: Page, api: TicketApi) {
     this.page = page;
+    this.api = api;
+    this.main = page.getByRole('main', { name: 'Ticket board' });
     this.searchInput = page.getByRole('searchbox', { name: 'Search tickets' });
     this.priorityFilter = page.getByRole('combobox', { name: 'Filter by priority' });
     this.assigneeFilter = page.getByRole('combobox', { name: 'Filter by assignee' });
@@ -37,38 +41,35 @@ export class BoardPage {
     this.toast = page.getByTestId('toast');
   }
 
-  /** Opens the board with the app's default seed data. */
+  /** The URL of this test's board. */
+  get url(): string {
+    return this.api.boardId ? `/?board=${encodeURIComponent(this.api.boardId)}` : '/';
+  }
+
+  /** Opens this test's board. A board nobody has touched holds the seed tickets. */
   async goto(): Promise<void> {
-    await this.page.goto('/');
+    await this.page.goto(this.url);
     await this.waitForBoard();
   }
 
   /**
-   * Opens the board with an exact set of tickets, seeded into localStorage
-   * before any app code runs. Pass `[]` for an empty board.
+   * Opens the board with an exact set of tickets, put on the server through
+   * the API before the page loads. Pass `[]` for an empty board.
    */
   async gotoWith(tickets: Ticket[]): Promise<void> {
-    await this.page.addInitScript(
-      ([key, payload]) => window.localStorage.setItem(key as string, payload as string),
-      [STORAGE_KEY, JSON.stringify(tickets)] as const,
-    );
-    await this.page.goto('/');
+    await this.api.reset(tickets);
+    await this.goto();
+  }
+
+  /** Reloads the page and waits for the board to load again. */
+  async reload(): Promise<void> {
+    await this.page.reload();
     await this.waitForBoard();
   }
 
-  /** Opens the board with an arbitrary raw value already in localStorage. */
-  async gotoWithRawStorage(raw: string): Promise<void> {
-    await this.page.addInitScript(
-      ([key, payload]) => window.localStorage.setItem(key as string, payload as string),
-      [STORAGE_KEY, raw] as const,
-    );
-    await this.page.goto('/');
-    await this.waitForBoard();
-  }
-
-  private async waitForBoard(): Promise<void> {
-    await expect(this.page.getByRole('main', { name: 'Ticket board' })).toBeVisible();
-    // The summary only renders after the first store subscription fires.
+  /** Waits until the app has loaded the board from the API. */
+  async waitForBoard(): Promise<void> {
+    await expect(this.main).toHaveAttribute('data-state', 'ready');
     await expect(this.summary).not.toBeEmpty();
   }
 
@@ -194,13 +195,5 @@ export class BoardPage {
 
   async clearFilters(): Promise<void> {
     await this.clearFiltersButton.click();
-  }
-
-  // -- Persistence ---------------------------------------------------------
-
-  /** The tickets currently persisted in localStorage. */
-  async storedTickets(): Promise<Ticket[]> {
-    const raw = await this.page.evaluate((key) => window.localStorage.getItem(key), STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Ticket[]) : [];
   }
 }

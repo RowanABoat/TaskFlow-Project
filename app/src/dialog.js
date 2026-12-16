@@ -1,6 +1,7 @@
 /**
  * Create/edit ticket dialog. Owns its own validation display and hands a
- * validated draft back to the caller on submit.
+ * validated draft back to the caller on submit. `onSubmit` returns the
+ * store's result; the dialog only closes once the save has succeeded.
  */
 
 import { STATUSES, validateTicket } from './model.js';
@@ -13,6 +14,7 @@ export class TicketDialog {
   #store;
   #onSubmit;
   #editingKey = null;
+  #saving = false;
 
   constructor({ dialog, store, onSubmit }) {
     this.#dialog = dialog;
@@ -81,15 +83,44 @@ export class TicketDialog {
     };
   }
 
-  #handleSubmit(event) {
+  async #handleSubmit(event) {
     event.preventDefault();
+    if (this.#saving) return;
+
     const draft = this.#draft();
     const errors = validateTicket(draft);
     this.#showErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
-    this.#onSubmit(draft, this.#editingKey);
-    this.#dialog.close();
+    // The server has the final say: it may still refuse the draft, in which
+    // case its per-field messages are shown and the dialog stays open.
+    this.#setSaving(true);
+    try {
+      const result = await this.#onSubmit(draft, this.#editingKey);
+      if (result?.ok === false && result.error.status !== 404) {
+        this.#showErrors(result.error.fields ?? {});
+        this.#showFormError(result.error.message);
+        return;
+      }
+      // Saved, or the ticket no longer exists (the caller reports that).
+      this.#dialog.close();
+    } finally {
+      this.#setSaving(false);
+    }
+  }
+
+  #setSaving(saving) {
+    this.#saving = saving;
+    const save = this.#form.querySelector('#save-ticket');
+    save.disabled = saving;
+    save.textContent = saving ? 'Saving…' : 'Save ticket';
+    this.#form.setAttribute('aria-busy', String(saving));
+  }
+
+  #showFormError(message) {
+    const node = this.#form.querySelector('#form-error');
+    node.textContent = message ?? '';
+    node.hidden = !message;
   }
 
   #showErrors(errors) {
@@ -106,5 +137,6 @@ export class TicketDialog {
 
   #clearErrors() {
     this.#showErrors({});
+    this.#showFormError('');
   }
 }

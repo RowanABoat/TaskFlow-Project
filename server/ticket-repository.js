@@ -5,9 +5,9 @@
  * model rather than restated here, so the API and the browser UI can never
  * disagree about what a valid ticket is.
  *
+ * One repository is one board; the API keeps one per board id (see api.js).
  * State lives in this process and nowhere else: restarting the server (or
- * calling reset) returns the board to its seed. That is deliberate for a demo,
- * and it is why the API tests run serially — see the note in e2e/api.
+ * calling reset) returns a board to its seed. That is deliberate for a demo.
  */
 
 import { SEED_TICKETS, isPriority, isStatus, validateTicket } from '../app/src/model.js';
@@ -33,9 +33,47 @@ export class TicketRepository {
     this.reset();
   }
 
-  /** Restores the seed board. Exposed over HTTP so tests can isolate runs. */
-  reset() {
-    this.#tickets = cloneTickets(this.#seed);
+  /**
+   * Restores the seed board, or replaces the board with exactly `tickets` when
+   * they are given. Exposed over HTTP so tests can set up the state they need.
+   *
+   * @param {unknown} [tickets] full tickets, keys included
+   * @throws {ValidationError} when any ticket is invalid; the board is left alone
+   */
+  reset(tickets) {
+    if (tickets === undefined) {
+      this.#tickets = cloneTickets(this.#seed);
+      return this.list();
+    }
+
+    if (!Array.isArray(tickets)) {
+      throw new ValidationError({ tickets: 'tickets must be an array' });
+    }
+
+    const seen = new Set();
+    const next = tickets.map((ticket, index) => {
+      const body = ticket !== null && typeof ticket === 'object' ? ticket : {};
+      const key = String(body.key ?? '');
+      if (!/^TASK-\d+$/.test(key)) {
+        throw new ValidationError({ [`tickets[${index}].key`]: 'Key must look like TASK-123' });
+      }
+      if (seen.has(key)) {
+        throw new ValidationError({ [`tickets[${index}].key`]: `Duplicate key: ${key}` });
+      }
+      seen.add(key);
+
+      try {
+        return { ...this.#validated(body, null), key };
+      } catch (error) {
+        if (!(error instanceof ValidationError)) throw error;
+        const fields = Object.fromEntries(
+          Object.entries(error.fields).map(([field, message]) => [`tickets[${index}].${field}`, message]),
+        );
+        throw new ValidationError(fields);
+      }
+    });
+
+    this.#tickets = next;
     return this.list();
   }
 

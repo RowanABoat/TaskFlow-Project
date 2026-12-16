@@ -69,7 +69,7 @@ export class Board {
         el(
           'p',
           { class: 'empty', 'data-testid': 'column-empty' },
-          this.#store.hasActiveFilters ? 'No matching tickets' : 'Nothing here yet',
+          this.#emptyMessage(),
         ),
       );
     } else {
@@ -79,6 +79,12 @@ export class Board {
     column.append(header, body);
     if (scrollTop) body.scrollTop = scrollTop;
     return column;
+  }
+
+  #emptyMessage() {
+    if (this.#store.state === 'loading') return 'Loading…';
+    if (this.#store.state === 'error') return 'Tickets could not be loaded';
+    return this.#store.hasActiveFilters ? 'No matching tickets' : 'Nothing here yet';
   }
 
   #renderCard(ticket) {
@@ -172,8 +178,12 @@ export class Board {
       const ticket = this.#store.find(key);
       if (!ticket) return;
       if (!window.confirm(`Delete ${ticket.key}? This cannot be undone.`)) return;
-      this.#store.remove(key);
-      this.#onNotify(`${key} deleted`);
+      button.disabled = true;
+      this.#store.remove(key).then((result) => {
+        this.#onNotify(
+          result.ok ? `${key} deleted` : `Could not delete ${key}: ${result.error.message}`,
+        );
+      });
     }
   }
 
@@ -182,8 +192,16 @@ export class Board {
     if (!select) return;
     const key = select.closest('[data-key]')?.dataset.key;
     if (!key) return;
-    if (this.#store.move(key, select.value)) {
-      this.#onNotify(`${key} moved to ${statusLabel(select.value)}`);
+    this.#move(key, select.value);
+  }
+
+  /** Moves a ticket and reports how it went. A failed move re-renders in place. */
+  async #move(key, status) {
+    const result = await this.#store.move(key, status);
+    if (result.changed) {
+      this.#onNotify(`${key} moved to ${statusLabel(status)}`);
+    } else if (!result.ok) {
+      this.#onNotify(`Could not move ${key}: ${result.error.message}`);
     }
   }
 
@@ -234,10 +252,7 @@ export class Board {
     }
 
     if (!drag.active || !column) return;
-    const status = column.dataset.status;
-    if (this.#store.move(drag.key, status)) {
-      this.#onNotify(`${drag.key} moved to ${statusLabel(status)}`);
-    }
+    this.#move(drag.key, column.dataset.status);
   }
 
   #cardFor(key) {

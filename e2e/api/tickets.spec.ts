@@ -12,12 +12,14 @@ import {
  * These never open a browser: `request` is Playwright's HTTP client, and it
  * picks up `baseURL` from the config, so paths here are relative.
  *
- * Isolation works differently from the UI suite. A browser test gets a fresh
- * context and therefore fresh `localStorage`, so those specs run fully in
- * parallel. The API is one process with one shared board, so every test here
- * resets it first and the whole `api` project runs with `fullyParallel: false`.
- * Keeping all of these in a single file matters: Playwright hands one file to
- * one worker, so nothing else can be mutating the board mid-test.
+ * Isolation works differently from the UI suite. Each browser test gets its
+ * own board on the server (see e2e/fixtures/taskflow.ts), so those specs run
+ * fully in parallel. The tests here deliberately use the server's default
+ * board, with no board header, so every test resets it first and the whole
+ * `api` project runs with `fullyParallel: false`. Keeping all of these in a
+ * single file matters: Playwright hands one file to one worker, so nothing
+ * else can be mutating the board mid-test. (Moving these onto per-test boards
+ * as well is exercise 9 in docs/EXERCISES.md.)
  *
  * A production service would isolate differently — a database transaction
  * rolled back per test, a schema or tenant per worker — but the shape of the
@@ -423,11 +425,49 @@ test.describe('POST /api/tickets/reset', () => {
     expect((await response.json()).tickets).toEqual(SEED_TICKETS);
   });
 
+  test('replaces the board with exactly the tickets it is given', async ({ request }) => {
+    const tickets = [
+      { ...SEED_TICKETS[0], key: 'TASK-42' },
+      { ...SEED_TICKETS[1], key: 'TASK-7' },
+    ];
+
+    const response = await request.post('/api/tickets/reset', { data: { tickets } });
+
+    expect(response.status()).toBe(200);
+    expect((await response.json()).tickets).toEqual(tickets);
+    expect((await createTicket(request, { title: 'Next in line', assignee: 'Sam' })).key).toBe(
+      'TASK-43',
+    );
+  });
+
   test('the same server also still serves the browser app', async ({ request }) => {
     const response = await request.get('/');
 
     expect(response.status()).toBe(200);
     expect(response.headers()['content-type']).toContain('text/html');
     expect(await response.text()).toContain('<title>TaskFlow</title>');
+  });
+});
+
+test.describe('Boards', () => {
+  test('rejects a board id that is not a plain identifier', async ({ request }) => {
+    const response = await request.get('/api/tickets', {
+      headers: { 'x-taskflow-board': 'not a valid id!' },
+    });
+
+    expect(response.status()).toBe(400);
+    expect((await response.json()).error).toContain('x-taskflow-board');
+  });
+
+  test('a new board starts from the seed, separate from the default board', async ({
+    request,
+  }) => {
+    await request.delete('/api/tickets/TASK-1');
+
+    const response = await request.get('/api/tickets', {
+      headers: { 'x-taskflow-board': `fresh-${Date.now()}` },
+    });
+
+    expect((await response.json()).tickets).toEqual(SEED_TICKETS);
   });
 });
