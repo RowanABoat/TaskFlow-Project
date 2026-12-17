@@ -1,13 +1,28 @@
 /**
- * App entry point: builds the store, wires the header controls to it and keeps
- * the board and dialog in sync with store state.
+ * App entry point: connects to the ticket API, builds the store, wires the
+ * header controls to it and keeps the board and dialog in sync with store
+ * state.
+ *
+ * `?board=<id>` in the page URL picks which server-side board to use, so two
+ * tabs (or two tests) can work on separate boards. Without it you get the
+ * server's default board. When no API answers at all, as on the static
+ * GitHub Pages demo, the app falls back to an offline board in localStorage.
  */
 
+import { connect } from './api-client.js';
 import { Board, el } from './board.js';
 import { TicketDialog } from './dialog.js';
 import { TicketStore } from './store.js';
 
-const store = new TicketStore();
+const boardId = new URLSearchParams(window.location.search).get('board') ?? undefined;
+const backend = await connect({ board: boardId }).catch((error) => {
+  // Only a board id the server refuses gets here; show it rather than guess.
+  document.querySelector('#result-summary').textContent = `Could not open the board: ${error.message}`;
+  document.querySelector('#board').dataset.state = 'error';
+  throw error;
+});
+const store = new TicketStore(backend);
+const boardRoot = document.querySelector('#board');
 
 const searchInput = document.querySelector('#search');
 const priorityFilter = document.querySelector('#filter-priority');
@@ -31,19 +46,19 @@ function notify(message) {
 const dialog = new TicketDialog({
   dialog: document.querySelector('#ticket-dialog'),
   store,
-  onSubmit(draft, editingKey) {
-    if (editingKey) {
-      store.update(editingKey, draft);
-      notify(`${editingKey} updated`);
-    } else {
-      const ticket = store.create(draft);
-      notify(`${ticket.key} created`);
+  async onSubmit(draft, editingKey) {
+    const result = editingKey ? await store.update(editingKey, draft) : await store.create(draft);
+    if (result.ok) {
+      notify(editingKey ? `${editingKey} updated` : `${result.ticket.key} created`);
+    } else if (result.error.status !== 400) {
+      notify(`Could not save: ${result.error.message}`);
     }
+    return result;
   },
 });
 
 const board = new Board({
-  root: document.querySelector('#board'),
+  root: boardRoot,
   store,
   onEdit: (ticket) => dialog.openForEdit(ticket),
   onNotify: notify,
@@ -65,15 +80,25 @@ function renderFilterControls() {
 }
 
 function renderSummary() {
+  clearFiltersButton.disabled = !store.hasActiveFilters;
+  if (store.state === 'loading') {
+    summary.textContent = '';
+    return;
+  }
+  if (store.state === 'error') {
+    summary.textContent = `Could not load tickets: ${store.loadError.message}`;
+    return;
+  }
   const visible = store.visibleTickets.length;
   const total = store.tickets.length;
   summary.textContent = store.hasActiveFilters
     ? `Showing ${visible} of ${total} tickets`
     : `${total} ${total === 1 ? 'ticket' : 'tickets'}`;
-  clearFiltersButton.disabled = !store.hasActiveFilters;
 }
 
 function render() {
+  boardRoot.dataset.state = store.state;
+  boardRoot.setAttribute('aria-busy', String(store.state === 'loading'));
   board.render();
   renderFilterControls();
   renderSummary();
@@ -101,8 +126,11 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+document.querySelector('#backend-note').hidden = backend.kind !== 'local';
+
 store.subscribe(render);
 render();
+await store.load();
 
-// Exposed so end-to-end tests can seed or reset the board deterministically.
+// Handy from the devtools console: `taskflow.reset()` puts the board back.
 globalThis.taskflow = { store, reset: () => store.reset() };

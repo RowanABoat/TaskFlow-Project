@@ -6,6 +6,10 @@
  * follow along.
  */
 
+/** Request header that picks which server-side board an API call works on. */
+export const BOARD_HEADER = 'x-taskflow-board';
+
+/** Where the app keeps its board when it runs offline, without an API. */
 export const STORAGE_KEY = 'taskflow.tickets.v1';
 
 export const TICKET_STATUSES = ['backlog', 'in_progress', 'review', 'done'] as const;

@@ -299,3 +299,19 @@ body.is-dragging-ticket { cursor: grabbing; }
   box-shadow: 0 8px 24px rgba(9, 30, 66, 0.28);
 }
 .toast[hidden] { display: none; }
+
+/* Backend status ---------------------------------------------------------- */
+
+.backend-note {
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.backend-note[hidden] { display: none; }
+
+.board[data-state='loading'] { opacity: 0.6; }
+
+#form-error { margin-top: 4px; }
